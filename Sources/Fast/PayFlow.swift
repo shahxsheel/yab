@@ -628,8 +628,10 @@ final class PayTouch: ObservableObject {
     private var context: LAContext?
     /// Touch ID's question, waiting for the glyph to be on screen.
     private var ask: (() -> Void)?
-    /// Whether the question still waits for its glyph.
-    var waiting: Bool { ask != nil }
+    /// Puts the question to Touch ID. A test puts its own here: no finger.
+    var question: (LAContext, String, @escaping @Sendable (Bool, Error?) -> Void) -> Void = {
+        $0.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: $1, reply: $2)
+    }
 
     /// A test world answers in Touch ID's place (bench `pay`): nobody's
     /// finger, and no sensor on the farm's Macs.
@@ -666,7 +668,7 @@ final class PayTouch: ObservableObject {
     }
 
     private func evaluate(_ context: LAContext, reason: String, _ done: @escaping (PaySheetModel.Answer) -> Void) {
-        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, error in
+        question(context, reason) { ok, error in
             let code = (error as? LAError)?.code
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.context === context else { return }

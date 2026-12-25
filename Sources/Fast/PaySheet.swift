@@ -386,7 +386,7 @@ private struct PayButton: View {
 /// Touch ID's mark on the armed button, breathing while it listens (still
 /// under Reduce Motion): the system's own glyph (LAAuthenticationView),
 /// whose context is the one listening, or the symbol where there is none.
-private struct PayTouchMark: View {
+struct PayTouchMark: View {
     @ObservedObject var touch: PayTouch
     let live: Bool
     @Environment(\.accessibilityReduceMotion) private var still
