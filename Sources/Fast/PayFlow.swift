@@ -617,9 +617,19 @@ final class PayFlow: ObservableObject, Identifiable {
 /// form is open, its answers sorted into the sheet's.
 @MainActor
 final class PayTouch: ObservableObject {
-    /// The glyph the sheet holds, the current context's.
-    @Published private(set) var glyph: LAAuthenticationView?
+    /// The glyph the sheet holds, the current context's. Announced after it
+    /// is set, where @Published announces before: SwiftUI can draw the armed
+    /// button during the announcement, and the mark made then would find no
+    /// glyph and never hear of this one. A glyph in no window takes no
+    /// finger (#1454).
+    private(set) var glyph: LAAuthenticationView? {
+        didSet { objectWillChange.send() }
+    }
     private var context: LAContext?
+    /// Touch ID's question, waiting for the glyph to be on screen.
+    private var ask: (() -> Void)?
+    /// Whether the question still waits for its glyph.
+    var waiting: Bool { ask != nil }
 
     /// A test world answers in Touch ID's place (bench `pay`): nobody's
     /// finger, and no sensor on the farm's Macs.
@@ -635,12 +645,27 @@ final class PayTouch: ObservableObject {
         LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
     }
 
+    /// Makes the glyph and holds the question until it is drawn (`shown`).
     func listen(reason: String, _ done: @escaping (PaySheetModel.Answer) -> Void) {
         guard context == nil else { return }
         let context = LAContext()
         context.localizedFallbackTitle = ""
         self.context = context
-        glyph = LAAuthenticationView(context: context, controlSize: .small)
+        ask = { [weak self] in self?.evaluate(context, reason: reason, done) }
+        // Mini is the mark's 16; small is 32, over the button's edge.
+        glyph = LAAuthenticationView(context: context, controlSize: .mini)
+    }
+
+    /// The glyph was laid out in the sheet: Touch ID is asked for now, once.
+    /// Asked while the glyph is in no window or has no size yet, macOS
+    /// cancels the question or pauses it, and the finger goes unheard.
+    func shown(_ view: LAAuthenticationView) {
+        guard view === glyph, view.window != nil, !view.frame.isEmpty, let ask else { return }
+        self.ask = nil
+        ask()
+    }
+
+    private func evaluate(_ context: LAContext, reason: String, _ done: @escaping (PaySheetModel.Answer) -> Void) {
         context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, error in
             let code = (error as? LAError)?.code
             DispatchQueue.main.async { [weak self] in
@@ -674,6 +699,7 @@ final class PayTouch: ObservableObject {
     func stop() {
         guard let context else { return }
         self.context = nil
+        ask = nil
         context.invalidate()
     }
 }
